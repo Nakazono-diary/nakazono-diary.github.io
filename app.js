@@ -10,7 +10,7 @@ import { DEFAULT_SYMPTOMS, bowelPicker, bowelText, fmtSec, healthForm, healthLin
 import { PORTS, koyomiCard, parseTide } from './koyomiView.js'
 import { RADII, distance, fmtDist, matchPlace, measure } from './places.js'
 
-const VERSION = '0.21.16'
+const VERSION = '0.22.0'
 
 // ボタン: 3つのタブに分ける。並び・名前・絵・移動手段を聞くかは「ボタン設定」で本人が変えられる(settings の 'buttons')。
 // kind は記録の種類の目印。いちど使ったら変えない(出社は v0.1 から 'arrive')。
@@ -350,14 +350,15 @@ function legSpans(e, now = new Date()) {
 const legsText = (e) => legSpans(e).map(x => `${MOVE_BY[x.mode].icon} ${MOVE_BY[x.mode].label} ${fmtDur(x.min)}${x.live ? '(いま)' : ''}`).join(' → ')
 // 乗りかえの記録(移動手段の並びも合わせる)
 const legPickedAt = new Map()     // 記録の id → いちばん後ろの手段を選んだ時刻(押しまちがいの直し用。記録には残さない)
-async function addLeg(id, mode) {
+async function addLeg(id, mode, atTs = null) {
   const cur = await getEntry(id)
   if (!cur) return
   const legs = legsOf(cur)
   if (legs.length && legs[legs.length - 1].mode === mode) return
-  // 押しまちがいの直し: いちばん後ろの手段を選んでから1分以内なら、乗りかえにせず手段を入れかえる
+  bumpMode(mode)
+  // 押しまちがいの直し: いちばん後ろの手段を選んでから1分以内なら、乗りかえにせず手段を入れかえる(通知の欄から押したときは、その時刻で乗りかえ)
   const last = legs[legs.length - 1]
-  if (last && (Date.now() - (legPickedAt.get(id) || 0)) < 60 * 1000) {
+  if (!atTs && last && (Date.now() - (legPickedAt.get(id) || 0)) < 60 * 1000) {
     const next = [...legs.slice(0, -1), { mode, at: last.at }]
     await putEntry({ ...cur, legs: next, moves: next.map(l => l.mode), updated_at: stamp(new Date()) })
     await render()
@@ -365,10 +366,10 @@ async function addLeg(id, mode) {
     showToast(`${MOVE_BY[mode].icon} ${MOVE_BY[mode].label}に直しました`)
     return
   }
-  const at = legs.length ? stamp(new Date()) : cur.at   // 1本目は出発の時刻から
+  const at = legs.length ? (atTs || stamp(new Date())) : cur.at   // 1本目は出発の時刻から
   const next = [...legs, { mode, at }]
   await putEntry({ ...cur, legs: next, moves: next.map(l => l.mode), updated_at: stamp(new Date()) })
-  legPickedAt.set(id, Date.now())
+  if (!atTs) legPickedAt.set(id, Date.now())
   await render()
   showToast(legs.length ? `${hm(at)} ${MOVE_BY[mode].icon} ${MOVE_BY[mode].label}に乗りかえました` : `${MOVE_BY[mode].icon} ${MOVE_BY[mode].label}で移動中`)
 }
@@ -659,6 +660,101 @@ async function renderOngoing() {
     }
     return item
   }))
+  syncStatus()
+}
+
+// ---------- 通知の欄に「いまの状態」(v0.22.0。アプリ版だけ。本人「NAVITIME みたいに」「見られると困る人もいるから選択式に」) ----------
+// 移動中なら乗りかえのボタン2つと「着いた」、ほかに続いているもの(勤務中など)があれば「終わった」。
+// 通知のボタンを押した時刻はアプリ(Android)の中に取っておき、日記を開いたとき(か、開いているとき)にその時刻で記録する。
+const NOTIFY_KEY = 'diary.notify'
+const MODE_USE = 'diary.modeUse'
+function notifyPref() { try { return { on: false, lock: false, ...JSON.parse(localStorage.getItem(NOTIFY_KEY) || '{}') } } catch { return { on: false, lock: false } } }
+function setNotifyPref(p) { try { localStorage.setItem(NOTIFY_KEY, JSON.stringify(p)) } catch { /* */ } lastStatus = null; renderOngoing() }
+function bumpMode(m) { try { const u = JSON.parse(localStorage.getItem(MODE_USE) || '{}'); u[m] = (u[m] || 0) + 1; localStorage.setItem(MODE_USE, JSON.stringify(u)) } catch { /* */ } }
+// 通知に出す乗りかえの手段: よく使う順に2つ(いま乗っているものは外す)
+function topModes(cur) {
+  let u = {}
+  try { u = JSON.parse(localStorage.getItem(MODE_USE) || '{}') } catch { /* */ }
+  const base = { walk: 0.4, train: 0.3, bus: 0.2, subway: 0.1 }   // まだ使った数がないときの順
+  return MOVES.map(m => m.key).filter(k => k !== cur).sort((a, b) => ((u[b] || 0) + (base[b] || 0)) - ((u[a] || 0) + (base[a] || 0))).slice(0, 2)
+}
+let lastStatus = null
+let statusBusy = false
+async function syncStatus() {
+  if (!isNativeApp() || statusBusy) return
+  statusBusy = true
+  try {
+    if (await takeStatusActions()) return       // 通知で押されたものを先に記録(記録したら描き直しの中でもう一度ここに来る)
+    const p = notifyPref()
+    let payload = null
+    if (p.on) {
+      const list = (await ongoingOf()).sort((a, b) => (a.at < b.at ? 1 : -1))
+      const mv = list.find(isMoveEntry)
+      const e = mv || list[0]
+      if (e) {
+        const name = isMoveEntry(e) ? (e.label || spanNameOf(e)) : (spanNameOf(e) || e.label)
+        if (mv) {
+          const legs = legsOf(e)
+          const cur = legs.length ? legs[legs.length - 1].mode : null
+          payload = { title: `${e.icon || '🚃'} ${name} ・ 移動中`, text: legs.length ? legs.map(l => `${MOVE_BY[l.mode].icon}${MOVE_BY[l.mode].label}`).join(' → ') : '移動手段を選んでください',
+            actions: [...topModes(cur).map(m => ({ key: `mode|${e.id}|${m}`, label: `${MOVE_BY[m].icon} ${MOVE_BY[m].label}` })), { key: `end|${e.id}`, label: '着いた' }] }
+        } else {
+          payload = { title: `${e.icon || (kindInfo(e.kind) || {}).icon || '・'} ${name} ・ ${ongoingWord(e)}`, text: `${e.day !== dayOf(new Date()) ? '前日 ' : ''}${hm(e.at)}から`,
+            actions: [{ key: `end|${e.id}`, label: '終わった' }] }
+        }
+        payload.startAt = new Date(e.at).getTime()
+        payload.lock = !!p.lock
+      }
+    }
+    const sig = JSON.stringify(payload)
+    if (sig === lastStatus) return
+    lastStatus = sig
+    if (payload) await window.Capacitor.nativePromise('Status', 'show', payload)
+    else await window.Capacitor.nativePromise('Status', 'hide', {})
+  } catch { /* 通知が出せなくても日記は動く */ } finally { statusBusy = false }
+}
+// 通知のボタンで押されたものを、押した時刻で記録する。記録したら true
+async function takeStatusActions() {
+  let r
+  try { r = await window.Capacitor.nativePromise('Status', 'takePending', {}) } catch { return false }
+  const acts = (r && r.list) || []
+  if (!acts.length) return false
+  const done = []
+  for (const a of acts) {
+    const ts = stamp(new Date(a.at))
+    const [what, id, mode] = String(a.key || '').split('|')
+    const cur = await getEntry(id)
+    if (!cur || cur.end) continue
+    if (what === 'mode' && MOVE_BY[mode]) { await addLeg(id, mode, ts); done.push(`${hm(ts)} ${MOVE_BY[mode].label}に乗りかえ`) }
+    else if (what === 'end') { await putEntry({ ...cur, end: ts, updated_at: stamp(new Date()) }); done.push(`${hm(ts)} ${spanNameOf(cur) || cur.label}を終えた`) }
+  }
+  lastStatus = null
+  statusBusy = false
+  await render()
+  if (done.length) showToast(`通知から記録しました: ${done.join('、')}`)
+  return true
+}
+function notifyParts(repaint) {
+  if (!isNativeApp()) return []
+  const p = notifyPref()
+  const msg = h('p', { class: 'hint', 'aria-live': 'polite' })
+  const chk = (label, key, hint) => h('label', { class: 'nf-row' },
+    h('input', { type: 'checkbox', checked: !!p[key], onchange: async (ev) => {
+      const on = ev.target.checked
+      if (key === 'on' && on) {
+        let ok = false
+        try { ok = !!(await window.Capacitor.nativePromise('Status', 'ensurePermission', {})).granted } catch { /* */ }
+        if (!ok) { ev.target.checked = false; msg.textContent = '通知が許可されていません。スマホの「設定」→「アプリ」→「日記」→「通知」をオンにしてから、もう一度押してください。'; return }
+      }
+      setNotifyPref({ ...notifyPref(), [key]: on }); repaint()
+    } }),
+    h('span', {}, h('strong', { text: label }), hint ? h('span', { class: 'nf-hint', text: hint }) : null))
+  return [h('section', { class: 'bk-card' },
+    h('h3', { text: '通知の欄' }),
+    h('p', { text: '移動中や勤務中のあいだ、スマホの通知の欄に「いまの状態」を出します。移動中は、通知の中のボタンで乗りかえ・「着いた」を押せます(日記を開いたときに、押した時刻で記録に入ります)。' }),
+    chk('通知の欄に出す', 'on'),
+    p.on ? chk('ロック画面にも中身を出す', 'lock', 'オフのときは、ロック画面には「日記 ・ 記録中」とだけ出ます(のぞき見よけ)。') : null,
+    msg)]
 }
 // 移動の記録(乗りかえを記録できるもの): 長さがあって、押したら移動手段を聞くボタン(出発・退社)か、すでに乗りかえがあるもの
 function isMoveEntry(e) {
@@ -2255,7 +2351,7 @@ function displayParts(repaint) {
     h('p', { text: 'この日記の中だけ大きさを変えます(スマホ全体の文字はそのまま)。大・特大では、上のボタンが「≡ メニュー」にまとまる、見やすい並びになります。' }),
     h('div', { class: 'fs-row' }, ...FONT_SCALES.map(x => h('button', { type: 'button', class: 'fs-btn fs-' + String(x.key).replace('.', ''), 'aria-pressed': x.key === now ? 'true' : 'false',
       onclick: () => { setFontScale(x.key); repaint() } }, h('span', { class: 'fs-a', text: 'あ' }), h('span', { text: x.label })))),
-    h('p', { class: 'fs-sample', text: '見本: 08:30 出社 ・ 睡眠 7時間35分' }))]
+    h('p', { class: 'fs-sample', text: '見本: 08:30 出社 ・ 睡眠 7時間35分' })), ...notifyParts(repaint)]
 }
 function openBackup() { openSettings('backup') }
 function backupParts() {
@@ -3875,6 +3971,8 @@ async function main() {
   askPersist().then(ok => { $('#persist').textContent = ok ? '・ 消されない設定' : '' })
   setInterval(() => { if (!$('#sheet').hidden) return; if (dayOf(new Date()) !== today) render(); else { renderOngoing(); document.querySelectorAll('.live-dur').forEach(el => { el.textContent = `${el.dataset.word || '続いています'} ・ ${fmtDur(durMin(el.dataset.at, new Date()))}` }); document.querySelectorAll('.live-legs').forEach(el => { if (el._entry) el.textContent = legsText(el._entry) }); document.querySelectorAll('.tl-move.live').forEach(el => { if (el._fill) el._fill() }) } }, 60 * 1000)
   document.addEventListener('visibilitychange', () => { if (!document.hidden && $('#sheet').hidden) render() })
+  // 通知のボタンが押されたとき(日記が開いているか、裏で動いているとき)
+  if (isNativeApp() && window.Capacitor.addListener) { try { window.Capacitor.addListener('Status', 'action', () => { if ($('#sheet').hidden) { lastStatus = null; renderOngoing() } }) } catch { /* */ } }
   if ('serviceWorker' in navigator && location.protocol !== 'file:' && !window.Capacitor) {
     navigator.serviceWorker.register('./sw.js').catch(() => { /* なくても動く */ })
   }

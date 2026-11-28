@@ -877,3 +877,9 @@ html.tight .tb-l { font-size: 15px; }
 .top-row { flex-wrap: wrap; row-gap: 8px; }
 .top-row > div:first-child { flex: none; }
 @media (max-width: 380px) { .top-btns .small-btn { min-width: 46px; padding: 4px 6px; } .top h1 { font-size: 20px; } }
+
+/* v0.22.0 通知の欄(設定の「表示」。アプリ版だけ) */
+.nf-row { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; cursor: pointer; }
+.nf-row input { width: 22px; height: 22px; margin-top: 2px; flex-shrink: 0; }
+.nf-row span { display: flex; flex-direction: column; gap: 2px; }
+.nf-hint { font-size: 0.85em; color: var(--muted, #666); }
