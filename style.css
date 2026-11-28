@@ -883,3 +883,17 @@ html.tight .tb-l { font-size: 15px; }
 .nf-row input { width: 22px; height: 22px; margin-top: 2px; flex-shrink: 0; }
 .nf-row span { display: flex; flex-direction: column; gap: 2px; }
 .nf-hint { font-size: 0.85em; color: var(--muted, #666); }
+
+/* v0.22.3 移動の直し: ふだんは見るだけの一覧、押した行だけ開く(lg-) */
+.lg-row { display: grid; grid-template-columns: 4.2em 1fr auto 1.2em; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.lg-row.open { border-color: var(--accent); background: var(--btn-soft); }
+.lg-time { font-variant-numeric: tabular-nums; font-weight: 700; }
+.lg-dur { color: var(--muted); font-size: 0.92em; white-space: nowrap; }
+.lg-chev { color: var(--muted); text-align: center; }
+.lg-same { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 10px; font-size: 0.88em; color: #a15c00; }
+.lg-edit { display: flex; flex-direction: column; gap: 8px; padding: 8px 10px 10px; margin-top: -2px; border: 1px solid var(--accent); border-top: none; border-radius: 0 0 10px 10px; }
+.lg-line { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.lg-lbl { width: 2.6em; color: var(--muted); font-size: 0.9em; }
+.lg-line .leg-mode { flex: 1; min-width: 9em; }
+.lg-line .leg-time { width: 7.5em; }
+.small-btn.danger { color: var(--danger); border-color: var(--danger); }

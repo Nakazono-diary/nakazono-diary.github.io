@@ -10,7 +10,7 @@ import { DEFAULT_SYMPTOMS, bowelPicker, bowelText, fmtSec, healthForm, healthLin
 import { PORTS, koyomiCard, parseTide } from './koyomiView.js'
 import { RADII, distance, fmtDist, matchPlace, measure } from './places.js'
 
-const VERSION = '0.22.2'
+const VERSION = '0.22.3'
 
 // ボタン: 3つのタブに分ける。並び・名前・絵・移動手段を聞くかは「ボタン設定」で本人が変えられる(settings の 'buttons')。
 // kind は記録の種類の目印。いちど使ったら変えない(出社は v0.1 から 'arrive')。
@@ -1489,23 +1489,64 @@ async function openEditor(id, preset = {}) {
   // 乗りかえ(長さのある移動の記録は、移動手段ごとの時刻を直せる)
   const legsMode = !!(editing && editing.span && (legsOf(editing).length || ((kindInfo(editing.kind) || {}).askMove)))
   const legsBox = h('div', { class: 'legs-ed' })
+  // v0.22.3 本人「移動の修正がやりにくい」→ ふだんは見るだけの一覧(時刻・手段・長さ)。押した行だけ開いて直す。
+  //   時刻は −5分 / +5分 か時刻を選ぶ。同じ手段が続いたら「まとめる」。行のあとに差し込める。
+  const lgT = (l) => l.time || l.at.slice(11, 16)
+  const lgMin = (t) => { const [hh, mm] = t.split(':').map(Number); return hh * 60 + mm }
+  const lgFmt = (m) => { m = ((m % 1440) + 1440) % 1440; return `${pad(Math.floor(m / 60))}:${pad(m % 60)}` }
+  let lgOpen = -1
+  const lgStart = () => lgMin(timeIn.value || '00:00')
+  // 始まりからの経過(分)。始まりより前の時刻は翌日とみなす(保存のときと同じ)
+  const lgRel = (t) => { let d = lgMin(t) - lgStart(); if (d < 0) d += 1440; return d }
+  const lgSort = () => { st.legs.sort((x, y) => lgRel(lgT(x)) - lgRel(lgT(y))) }
+  const lgSet = (l, t) => { l.time = t }
   const paintLegs = () => {
-    const rows = st.legs.map((l, i) => {
-      const sel = h('select', { class: 'input leg-mode', 'aria-label': `${i + 1}本目の移動手段` }, ...MOVES.map(m => h('option', { value: m.key, text: `${m.icon} ${m.label}` })))
-      sel.value = l.mode
-      sel.addEventListener('change', () => { l.mode = sel.value })
-      const tm = h('input', { type: 'time', class: 'input leg-time', value: l.at.slice(11, 16), 'aria-label': `${i + 1}本目の始まり` })
-      tm.addEventListener('change', () => { l.time = tm.value })
-      return h('div', { class: 'leg-row' }, h('span', { class: 'leg-no', text: `${i + 1}` }), sel, tm,
-        h('button', { type: 'button', class: 'bs-op del', 'aria-label': `${i + 1}本目を消す`, text: '×', onclick: () => { st.legs.splice(i, 1); paintLegs() } }))
+    const rows = []
+    st.legs.forEach((l, i) => {
+      const m = MOVE_BY[l.mode] || MOVE_BY.other || { icon: '・', label: l.mode }
+      const next = st.legs[i + 1]
+      const endT = next ? lgT(next) : (endTimeIn.value || '')
+      const dur = endT ? lgRel(endT) - lgRel(lgT(l)) : null
+      const same = i > 0 && st.legs[i - 1].mode === l.mode
+      const head = h('button', { type: 'button', class: 'lg-row' + (lgOpen === i ? ' open' : ''), 'aria-expanded': lgOpen === i ? 'true' : 'false',
+        onclick: () => { lgOpen = lgOpen === i ? -1 : i; paintLegs() } },
+        h('span', { class: 'lg-time', text: lgT(l) }),
+        h('span', { class: 'lg-mode', text: `${m.icon} ${m.label}` }),
+        h('span', { class: 'lg-dur', text: dur == null ? '(いま)' : fmtDur(Math.max(0, dur)) }),
+        h('span', { class: 'lg-chev', 'aria-hidden': 'true', text: lgOpen === i ? '▴' : '▾' }))
+      rows.push(head)
+      if (same) rows.push(h('div', { class: 'lg-same' }, h('span', { text: `同じ「${m.label}」が続いています` }),
+        h('button', { type: 'button', class: 'small-btn', text: 'まとめる', onclick: () => { st.legs.splice(i, 1); lgOpen = -1; paintLegs(); showToast(`${m.label}を1本にまとめました(保存すると決まります)`) } })))
+      if (lgOpen === i) {
+        const sel = h('select', { class: 'input leg-mode', 'aria-label': `${i + 1}本目の移動手段` }, ...MOVES.map(x => h('option', { value: x.key, text: `${x.icon} ${x.label}` })))
+        sel.value = l.mode
+        sel.addEventListener('change', () => { l.mode = sel.value; paintLegs() })
+        const tm = h('input', { type: 'time', class: 'input leg-time', value: lgT(l), 'aria-label': `${i + 1}本目の始まり` })
+        tm.addEventListener('change', () => { if (tm.value) { lgSet(l, tm.value); lgSort(); lgOpen = st.legs.indexOf(l); paintLegs() } })
+        const bump = (d) => () => { lgSet(l, lgFmt(lgMin(lgT(l)) + d)); lgSort(); lgOpen = st.legs.indexOf(l); paintLegs() }
+        rows.push(h('div', { class: 'lg-edit' },
+          h('div', { class: 'lg-line' }, h('span', { class: 'lg-lbl', text: '手段' }), sel),
+          h('div', { class: 'lg-line' }, h('span', { class: 'lg-lbl', text: '時刻' }),
+            h('button', { type: 'button', class: 'small-btn', text: '−5分', onclick: bump(-5) }), tm,
+            h('button', { type: 'button', class: 'small-btn', text: '+5分', onclick: bump(5) })),
+          h('div', { class: 'lg-line' },
+            h('button', { type: 'button', class: 'small-btn', text: '＋ このあとに乗りかえを足す', onclick: () => {
+              const a = lgMin(lgT(l)); const b = next ? lgMin(lgT(next)) : (endTimeIn.value ? lgMin(endTimeIn.value) : a + 10)
+              const mid = lgFmt(a + Math.max(1, Math.round((((b - a) % 1440) + 1440) % 1440 / 2)))
+              const nl = { mode: l.mode === 'walk' ? 'train' : 'walk', at: l.at, time: mid }
+              st.legs.splice(i + 1, 0, nl); lgOpen = i + 1; paintLegs() } }),
+            h('button', { type: 'button', class: 'small-btn danger', text: 'この行を消す', onclick: () => { st.legs.splice(i, 1); lgOpen = -1; paintLegs() } }))))
+      }
     })
     legsBox.replaceChildren(...rows,
-      h('button', { type: 'button', class: 'small-btn', text: '＋ 乗りかえを足す', onclick: () => {
-        const lastAt = st.legs.length ? st.legs[st.legs.length - 1] : null
-        st.legs.push({ mode: lastAt ? lastAt.mode : 'walk', at: lastAt ? lastAt.at : `${dayIn.value}T${timeIn.value}:00`, time: lastAt ? (lastAt.time || lastAt.at.slice(11, 16)) : timeIn.value }); paintLegs() } }),
-      h('p', { class: 'hint', text: 'それぞれ、次の乗りかえ(最後は移動の終わり)までの時間になります。1本目の時刻は、ふつうは出発の時刻です。' }))
+      h('button', { type: 'button', class: 'small-btn', text: '＋ 乗りかえを足す(いちばん後ろ)', onclick: () => {
+        const last = st.legs.length ? st.legs[st.legs.length - 1] : null
+        const t = last ? lgFmt(lgMin(lgT(last)) + 5) : timeIn.value
+        st.legs.push({ mode: last ? (last.mode === 'walk' ? 'train' : 'walk') : 'walk', at: last ? last.at : `${dayIn.value}T${timeIn.value}:00`, time: t }); lgOpen = st.legs.length - 1; paintLegs() } }),
+      h('p', { class: 'hint', text: '行を押すと直せます。長さは次の乗りかえ(最後は移動の終わり)まで。1本目の時刻は、ふつうは出発の時刻です。' }))
   }
   paintLegs()
+  if (legsMode) { endTimeIn.addEventListener('change', paintLegs); timeIn.addEventListener('change', paintLegs) }
 
   // 場所(登録した場所から選ぶ・いまの場所を測る・名前を付ける)
   const placeBox = h('div', { class: 'ed-place' })
