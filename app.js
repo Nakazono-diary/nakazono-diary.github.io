@@ -10,7 +10,7 @@ import { DEFAULT_SYMPTOMS, bowelPicker, bowelText, fmtSec, healthForm, healthLin
 import { PORTS, koyomiCard, parseTide } from './koyomiView.js'
 import { RADII, distance, fmtDist, matchPlace, measure } from './places.js'
 
-const VERSION = '0.22.0'
+const VERSION = '0.22.1'
 
 // ボタン: 3つのタブに分ける。並び・名前・絵・移動手段を聞くかは「ボタン設定」で本人が変えられる(settings の 'buttons')。
 // kind は記録の種類の目印。いちど使ったら変えない(出社は v0.1 から 'arrive')。
@@ -668,7 +668,7 @@ async function renderOngoing() {
 // 通知のボタンを押した時刻はアプリ(Android)の中に取っておき、日記を開いたとき(か、開いているとき)にその時刻で記録する。
 const NOTIFY_KEY = 'diary.notify'
 const MODE_USE = 'diary.modeUse'
-function notifyPref() { try { return { on: false, lock: false, ...JSON.parse(localStorage.getItem(NOTIFY_KEY) || '{}') } } catch { return { on: false, lock: false } } }
+function notifyPref() { try { return { on: false, lock: false, float: false, ...JSON.parse(localStorage.getItem(NOTIFY_KEY) || '{}') } } catch { return { on: false, lock: false, float: false } } }
 function setNotifyPref(p) { try { localStorage.setItem(NOTIFY_KEY, JSON.stringify(p)) } catch { /* */ } lastStatus = null; renderOngoing() }
 function bumpMode(m) { try { const u = JSON.parse(localStorage.getItem(MODE_USE) || '{}'); u[m] = (u[m] || 0) + 1; localStorage.setItem(MODE_USE, JSON.stringify(u)) } catch { /* */ } }
 // 通知に出す乗りかえの手段: よく使う順に2つ(いま乗っているものは外す)
@@ -687,10 +687,10 @@ async function syncStatus() {
     if (await takeStatusActions()) return       // 通知で押されたものを先に記録(記録したら描き直しの中でもう一度ここに来る)
     const p = notifyPref()
     let payload = null
-    if (p.on) {
+    if (p.on || p.float) {
       const list = (await ongoingOf()).sort((a, b) => (a.at < b.at ? 1 : -1))
       const mv = list.find(isMoveEntry)
-      const e = mv || list[0]
+      const e = mv || (p.on ? list[0] : null)     // 浮かぶ小窓(v0.22.1)は移動中だけ
       if (e) {
         const name = isMoveEntry(e) ? (e.label || spanNameOf(e)) : (spanNameOf(e) || e.label)
         if (mv) {
@@ -704,6 +704,8 @@ async function syncStatus() {
         }
         payload.startAt = new Date(e.at).getTime()
         payload.lock = !!p.lock
+        payload.notify = !!p.on
+        payload.float = !!(p.float && mv)
       }
     }
     const sig = JSON.stringify(payload)
@@ -731,7 +733,7 @@ async function takeStatusActions() {
   lastStatus = null
   statusBusy = false
   await render()
-  if (done.length) showToast(`通知から記録しました: ${done.join('、')}`)
+  if (done.length) showToast(`通知・小窓から記録しました: ${done.join('、')}`)
   return true
 }
 function notifyParts(repaint) {
@@ -746,14 +748,20 @@ function notifyParts(repaint) {
         try { ok = !!(await window.Capacitor.nativePromise('Status', 'ensurePermission', {})).granted } catch { /* */ }
         if (!ok) { ev.target.checked = false; msg.textContent = '通知が許可されていません。スマホの「設定」→「アプリ」→「日記」→「通知」をオンにしてから、もう一度押してください。'; return }
       }
+      if (key === 'float' && on) {
+        let ok = false
+        try { ok = !!(await window.Capacitor.nativePromise('Status', 'ensureOverlay', {})).granted } catch { /* */ }
+        if (!ok) { ev.target.checked = false; msg.textContent = 'Android の設定の画面を開きました。「日記」の「他のアプリの上に重ねて表示」をオンにして戻ってきたら、もう一度押してください。'; return }
+      }
       setNotifyPref({ ...notifyPref(), [key]: on }); repaint()
     } }),
     h('span', {}, h('strong', { text: label }), hint ? h('span', { class: 'nf-hint', text: hint }) : null))
   return [h('section', { class: 'bk-card' },
-    h('h3', { text: '通知の欄' }),
+    h('h3', { text: '通知の欄・浮かぶ小窓' }),
     h('p', { text: '移動中や勤務中のあいだ、スマホの通知の欄に「いまの状態」を出します。移動中は、通知の中のボタンで乗りかえ・「着いた」を押せます(日記を開いたときに、押した時刻で記録に入ります)。' }),
     chk('通知の欄に出す', 'on'),
     p.on ? chk('ロック画面にも中身を出す', 'lock', 'オフのときは、ロック画面には「日記 ・ 記録中」とだけ出ます(のぞき見よけ)。') : null,
+    chk('画面に浮かぶ小窓を出す(移動中だけ)', 'float', 'ほかのアプリを使っているときも、画面の上に小さなカードが浮かびます。名前のところをつかんで動かせて、「－」でたためます。人に見られやすいので、気になるときはオフに。'),
     msg)]
 }
 // 移動の記録(乗りかえを記録できるもの): 長さがあって、押したら移動手段を聞くボタン(出発・退社)か、すでに乗りかえがあるもの
