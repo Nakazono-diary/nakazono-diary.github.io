@@ -10,7 +10,7 @@ import { DEFAULT_SYMPTOMS, bowelPicker, bowelText, fmtSec, healthForm, healthLin
 import { PORTS, koyomiCard, parseTide } from './koyomiView.js'
 import { RADII, distance, fmtDist, matchPlace, measure } from './places.js'
 
-const VERSION = '0.22.1'
+const VERSION = '0.22.2'
 
 // ボタン: 3つのタブに分ける。並び・名前・絵・移動手段を聞くかは「ボタン設定」で本人が変えられる(settings の 'buttons')。
 // kind は記録の種類の目印。いちど使ったら変えない(出社は v0.1 から 'arrive')。
@@ -761,7 +761,7 @@ function notifyParts(repaint) {
     h('p', { text: '移動中や勤務中のあいだ、スマホの通知の欄に「いまの状態」を出します。移動中は、通知の中のボタンで乗りかえ・「着いた」を押せます(日記を開いたときに、押した時刻で記録に入ります)。' }),
     chk('通知の欄に出す', 'on'),
     p.on ? chk('ロック画面にも中身を出す', 'lock', 'オフのときは、ロック画面には「日記 ・ 記録中」とだけ出ます(のぞき見よけ)。') : null,
-    chk('画面に浮かぶ小窓を出す(移動中だけ)', 'float', 'ほかのアプリを使っているときも、画面の上に小さなカードが浮かびます。名前のところをつかんで動かせて、「－」でたためます。人に見られやすいので、気になるときはオフに。'),
+    chk('画面に浮かぶ小窓を出す(移動中だけ)', 'float', 'ほかのアプリを使っているときも、画面の上に小さなカードが浮かびます。カードをつかんで動かせて、「－」でたためます。人に見られやすいので、気になるときはオフに。'),
     msg)]
 }
 // 移動の記録(乗りかえを記録できるもの): 長さがあって、押したら移動手段を聞くボタン(出発・退社)か、すでに乗りかえがあるもの
