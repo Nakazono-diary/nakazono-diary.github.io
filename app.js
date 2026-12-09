@@ -10,7 +10,7 @@ import { DEFAULT_SYMPTOMS, bowelPicker, bowelText, fmtSec, healthForm, healthLin
 import { PORTS, koyomiCard, parseTide } from './koyomiView.js'
 import { RADII, distance, fmtDist, matchPlace, measure } from './places.js'
 
-const VERSION = '0.22.4'
+const VERSION = '0.22.5'
 
 // ボタン: 3つのタブに分ける。並び・名前・絵・移動手段を聞くかは「ボタン設定」で本人が変えられる(settings の 'buttons')。
 // kind は記録の種類の目印。いちど使ったら変えない(出社は v0.1 から 'arrive')。
@@ -1565,7 +1565,11 @@ async function openEditor(id, preset = {}) {
         st.place = p ? { id: p.id, name: p.name } : null
         paintPlace(p ? `「${p.name}」でした` : '登録していない場所でした')
       } }),
-      st.loc ? h('button', { type: 'button', class: 'small-btn', text: '位置を外す', onclick: () => { st.loc = null; paintPlace() } }) : null))
+      st.loc ? h('button', { type: 'button', class: 'small-btn', text: '位置を外す', onclick: () => { st.loc = null; paintPlace() } }) : null,
+      h('button', { type: 'button', class: 'small-btn', text: '📋 貼り付けて登録', onclick: (ev) => {
+        ev.currentTarget.closest('.add-row').after(placePaster((pl) => { st.place = { id: pl.id, name: pl.name }; paintPlace(`「${pl.name}」を登録して、この記録に付けました`) }))
+        ev.currentTarget.remove()
+      } })))
     if (note) kids.push(h('p', { class: 'hint strong', text: note }))
     placeBox.replaceChildren(...kids)
   }
@@ -2874,6 +2878,40 @@ async function openStats() {
 }
 
 // ---------- 場所の一覧(名前・住所・範囲を直す、消す、いまの場所を登録) ----------
+// ---------- 貼り付けて場所を登録(v0.22.5。本人「その場にいないと場所を直せない」) ----------
+// 「場所さがし」(別の道具)の［まとめてコピー］・座標だけ・Google マップのリンクを読む。日記からは何も送らない(貼った文字を読むだけ)
+function parsePlaceText(s) {
+  const text = String(s || '').normalize('NFKC')
+  const line = (k) => { const m = text.match(new RegExp(`${k}\\s*[:：]\\s*(.+)`)); return m ? m[1].trim() : '' }
+  const m = text.match(/(-?\d{1,3}\.\d{3,})\s*[,、]\s*(-?\d{1,3}\.\d{3,})/)
+  if (!m) return null
+  const lat = Number(m[1]), lon = Number(m[2])
+  if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180)) return null
+  return { lat: Math.round(lat * 1e6) / 1e6, lon: Math.round(lon * 1e6) / 1e6, name: line('名前').slice(0, 30), addr: line('住所').slice(0, 100) }
+}
+function placePaster(onDone) {
+  const ta = h('textarea', { class: 'input pp-in', rows: '4', placeholder: '【場所】\n名前：〇〇歯科\n住所：…\n座標：34.702500, 135.495900\n(座標だけ・Google マップのリンクでも読めます)', 'aria-label': '貼り付ける欄' })
+  const out = h('div', { class: 'pp-out' })
+  const read = () => {
+    const p = parsePlaceText(ta.value)
+    if (!p) { out.replaceChildren(ta.value.trim() ? h('p', { class: 'hint strong', text: '座標(34.70, 135.49 のような数字2つ)が見つかりませんでした。' }) : ''); return }
+    const name = h('input', { class: 'input', value: p.name, maxlength: '30', placeholder: ED.TEXT.placeExample, 'aria-label': 'この場所の名前' })
+    const addr = h('input', { class: 'input', value: p.addr, maxlength: '100', placeholder: '住所(なくてもよい)', 'aria-label': 'この場所の住所' })
+    const near = matchPlace({ lat: p.lat, lon: p.lon }, PLACES)
+    out.replaceChildren(...[
+      h('p', { class: 'hint', text: `座標 ${p.lat.toFixed(6)}, ${p.lon.toFixed(6)} を読み取りました。` }),
+      near ? h('p', { class: 'hint strong', text: `登録してある「${near.name}」の範囲の中です。同じ場所なら、登録せずに「${near.name}」を選んでください。` }) : null,
+      name, addr,
+      h('div', { class: 'add-row' }, h('button', { type: 'button', class: 'small-btn', text: 'この名前で登録する', onclick: async () => {
+        const nm = name.value.trim()
+        if (!nm) { name.focus(); return }
+        const r = await registerPlace({ lat: p.lat, lon: p.lon }, nm, addr.value.trim())
+        onDone(r.place)
+      } }))].filter(Boolean))
+  }
+  ta.addEventListener('input', read)
+  return h('div', { class: 'pp-box' }, h('p', { class: 'hint', text: '「場所さがし」の［まとめてコピー］などを、下に貼り付けてください。その場にいなくても登録できます。' }), ta, out)
+}
 async function openPlaces() {
   const sheet = $('#sheet')
   const close = () => { sheet.hidden = true; sheet.replaceChildren(); document.body.classList.remove('no-scroll'); render(); returnToSettings() }
@@ -2914,6 +2952,9 @@ async function openPlaces() {
         const near = matchPlace(r.loc, PLACES)
         msg.textContent = near ? `いまは「${near.name}」の範囲の中です。別の名前で登録するなら、下に書いてください。` : `測れました(誤差 ±${r.loc.acc}m)。名前を付けてください。`
         msg.after(placeNamer(r.loc, (pl) => { msg.className = 'bk-msg ok'; msg.textContent = `「${pl.name}」を登録しました`; paint() }))
+      } }),
+      h('button', { type: 'button', class: 'secondary-btn', text: '📋 貼り付けて登録する(その場にいなくても)', onclick: (ev) => {
+        ev.currentTarget.replaceWith(placePaster((pl) => { msg.className = 'bk-msg ok'; msg.textContent = `「${pl.name}」を登録しました`; paint() }))
       } }),
       msg,
       ...(rows.length ? rows : [h('p', { class: 'muted', text: 'まだ登録した場所がありません。' })]))

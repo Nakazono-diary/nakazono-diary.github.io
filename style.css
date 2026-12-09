@@ -900,3 +900,7 @@ html.tight .tb-l { font-size: 15px; }
 .lg-line .leg-mode { flex: 1; min-width: 9em; }
 .lg-line .leg-time { width: 7.5em; }
 .small-btn.danger { color: var(--danger); border-color: var(--danger); }
+/* v0.22.5 貼り付けて場所を登録 */
+.pp-box { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px dashed var(--line, #ccc); border-radius: 12px; margin: 6px 0; flex-shrink: 0; }
+.pp-in { width: 100%; min-height: 96px; font-size: 15px; resize: vertical; }
+.pp-out { display: flex; flex-direction: column; gap: 8px; } .pp-out .input { width: 100%; }
