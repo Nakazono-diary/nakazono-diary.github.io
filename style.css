@@ -432,6 +432,9 @@ button, input, textarea { font: inherit; color: inherit; }
 .pie-tick { stroke: var(--muted); stroke-width: 1; }
 .pie-hour { font-size: 11px; fill: var(--muted); text-anchor: middle; font-weight: 700; }
 .pie-center { font-size: 17px; fill: var(--text); text-anchor: middle; font-weight: 700; }
+.pie-sub { font-size: 12px; fill: var(--muted); text-anchor: middle; font-weight: 700; }
+.pie-wake { stroke: #E8890C; stroke-width: 3; stroke-linecap: round; }
+.pie-base { margin-top: -2px; }
 .pie-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; justify-content: center; font-size: 13px; }
 .pie-key { display: inline-flex; align-items: center; gap: 4px; }
 .pie-dot { display: inline-block; width: 12px; height: 12px; border-radius: 3px; }

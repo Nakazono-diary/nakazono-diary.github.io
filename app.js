@@ -10,7 +10,7 @@ import { DEFAULT_SYMPTOMS, bowelPicker, bowelText, fmtSec, healthForm, healthLin
 import { PORTS, koyomiCard, parseTide } from './koyomiView.js'
 import { RADII, distance, fmtDist, matchPlace, measure } from './places.js'
 
-const VERSION = '0.22.3'
+const VERSION = '0.22.4'
 
 // ボタン: 3つのタブに分ける。並び・名前・絵・移動手段を聞くかは「ボタン設定」で本人が変えられる(settings の 'buttons')。
 // kind は記録の種類の目印。いちど使ったら変えない(出社は v0.1 から 'arrive')。
@@ -331,8 +331,8 @@ const MEMO = { kind: 'memo', label: 'メモ', icon: '✏️' }
 const MOVES = [
   { key: 'walk', label: '徒歩', icon: '🚶' }, { key: 'run', label: '走る', icon: '🏃' }, { key: 'swim', label: '泳ぐ', icon: '🏊' },
   { key: 'bike', label: '自転車', icon: '🚲' }, { key: 'moto', label: 'バイク', icon: '🛵' }, { key: 'car', label: '車', icon: '🚗' },
-  { key: 'train', label: '電車', icon: '🚃' }, { key: 'subway', label: '地下鉄', icon: '🚇' }, { key: 'shinkansen', label: '新幹線', icon: '🚄' },
-  { key: 'maglev', label: 'リニア', icon: '🚅' }, { key: 'bus', label: 'バス', icon: '🚌' }, { key: 'taxi', label: 'タクシー', icon: '🚕' },
+  { key: 'train', label: '電車', icon: '🚃' }, { key: 'subway', label: '地下鉄', icon: '🚇' }, { key: 'shinkansen', label: '新幹線', icon: '🚅' },
+  { key: 'maglev', label: 'リニア', icon: '🚄' }, { key: 'bus', label: 'バス', icon: '🚌' }, { key: 'taxi', label: 'タクシー', icon: '🚕' },
   { key: 'ship', label: '船', icon: '⛴️' }, { key: 'plane', label: '飛行機', icon: '✈️' }, { key: 'other', label: 'その他', icon: '🧭' },
 ]
 const MOVE_BY = Object.fromEntries(MOVES.map(m => [m.key, m]))
@@ -2484,6 +2484,7 @@ function periodStart(key) {
   return '0000-00-00'
 }
 const STATS_KEY = 'diary.statsPeriod'
+const PIE_BASE_KEY = 'diary.pieBase'
 // ---------- 1日の円グラフ・勤務時間(v0.17.4。本人「1日の時間を円グラフに」「勤務時間も入れて」) ----------
 // 1分ずつ、いちばん優先の高い種類を入れる(勤務中の昼休みは「休憩・食事」、移動は何より優先)
 const PIE_CATS = [
@@ -2516,6 +2517,46 @@ function dayMinutes(day, all) {
     any = true
     const ci = PIE_IDX[pieCat(e)], pri = PIE_CATS[ci].pri
     for (let m = Math.max(0, Math.floor((a - d0) / 60000)); m < Math.min(1440, Math.ceil((b - d0) / 60000)); m++) {
+      const cur = mins[m]
+      if (!cur || PIE_CATS[cur].pri < pri) mins[m] = ci
+    }
+  }
+  return any ? mins : null
+}
+// ---------- 起床から次の起床まで(v0.22.4。本人「人の活動は起床から。統計は起床から次の起床で」) ----------
+// 日ごとの最初の起床の時刻(ミリ秒)を古い順に。昼寝のあとの起床は数えない。起床を押していない日(徹夜・押し忘れ)は前の起床からまとめる
+function wakeStarts(all) {
+  const first = new Map()
+  for (const e of all) {
+    if (e.kind !== 'wake') continue
+    const t = new Date(e.at).getTime()
+    if (!first.has(e.day) || t < first.get(e.day)) first.set(e.day, t)
+  }
+  return [...first.values()].sort((a, b) => a - b)
+}
+// その日を含む「起床〜次の起床」。その日より前に起床が1つもなければ null
+function wakeSpanOf(day, starts) {
+  let i = -1
+  for (let k = 0; k < starts.length; k++) if (dayOf(new Date(starts[k])) <= day) i = k
+  if (i < 0) return null
+  const t0 = starts[i], next = starts[i + 1]
+  return { t0, t1: next != null ? next : Date.now(), live: next == null }
+}
+// t0〜t1 の1分ずつの種類。記録が1つもなければ null
+function rangeMinutes(t0, t1, all) {
+  const L = Math.max(1, Math.ceil((t1 - t0) / 60000))
+  const now = Date.now()
+  const mins = new Uint8Array(L)
+  let any = false
+  for (const e of all) {
+    const a = new Date(e.at).getTime()
+    if (a >= t0 && a < t1) any = true
+    if (!e.span) continue
+    const b = e.end ? new Date(e.end).getTime() : (t0 <= now && now <= t1 + 60000 ? now : a)
+    if (b <= t0 || a >= t1 || b <= a) continue
+    any = true
+    const ci = PIE_IDX[pieCat(e)], pri = PIE_CATS[ci].pri
+    for (let m = Math.max(0, Math.floor((a - t0) / 60000)); m < Math.min(L, Math.ceil((b - t0) / 60000)); m++) {
       const cur = mins[m]
       if (!cur || PIE_CATS[cur].pri < pri) mins[m] = ci
     }
@@ -2557,6 +2598,32 @@ function clockPie(mins, center) {
   svg.append(svgEl('text', { x: 100, y: 104, class: 'pie-center' }, center))
   return svg
 }
+// 起床から次の起床までの円(真上=起床。1周=その1日の長さ。24時間とはかぎらない)
+function wakePie(mins, t0, center, sub) {
+  const L = mins.length
+  const svg = svgEl('svg', { viewBox: '0 0 200 200', class: 'pie', role: 'img', 'aria-label': '起床から次の起床までの円グラフ' })
+  const clock = (m) => { const d = new Date(t0 + m * 60000); return `${pad(d.getHours())}:${pad(d.getMinutes())}` }
+  let start = 0
+  for (let m = 1; m <= L; m++) {
+    if (m === L || mins[m] !== mins[start]) {
+      const c = PIE_CATS[mins[start]]
+      svg.append(svgEl('path', { d: arcPath(start / L, m / L), class: c.cls }, svgEl('title', {}, `${c.label} ${clock(start)}〜${clock(m)}`)))
+      start = m
+    }
+  }
+  // 時計の目盛り(ちょうどの時刻に。0・6・12・18時は数字)
+  const first = new Date(t0); first.setMinutes(0, 0, 0); first.setHours(first.getHours() + 1)
+  for (let t = first.getTime(); t < t0 + L * 60000; t += 3600000) {
+    const hh = new Date(t).getHours(), f = (t - t0) / (L * 60000), a = f * 2 * Math.PI, big = hh % 6 === 0
+    const r1 = big ? 50 : 53
+    svg.append(svgEl('line', { x1: 100 + r1 * Math.sin(a), y1: 100 - r1 * Math.cos(a), x2: 100 + 56 * Math.sin(a), y2: 100 - 56 * Math.cos(a), class: 'pie-tick' }))
+    if (big && f > 0.03 && f < 0.97) svg.append(svgEl('text', { x: 100 + 41 * Math.sin(a), y: 100 - 41 * Math.cos(a) + 4, class: 'pie-hour' }, String(hh)))
+  }
+  svg.append(svgEl('line', { x1: 100, y1: 4, x2: 100, y2: 48, class: 'pie-wake' }))
+  svg.append(svgEl('text', { x: 100, y: 95, class: 'pie-center' }, center))
+  if (sub) svg.append(svgEl('text', { x: 100, y: 115, class: 'pie-sub' }, sub))
+  return svg
+}
 // 割合の円(平均の1日。種類ごとにまとめる)
 function sharePie(avg, center) {
   const svg = svgEl('svg', { viewBox: '0 0 200 200', class: 'pie', role: 'img', 'aria-label': '平均の1日の円グラフ' })
@@ -2595,6 +2662,10 @@ async function openStats() {
   const all = await allEntries()
   let period = (() => { try { return localStorage.getItem(STATS_KEY) || 'month' } catch { return 'month' } })()
   let pieDay = today, pieMode = 'day'
+  let pieBase = (() => { try { return localStorage.getItem(PIE_BASE_KEY) || 'wake' } catch { return 'wake' } })()   // 最初は起床から(本人)
+  const starts = wakeStarts(all)
+  const md = (t) => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()}` }
+  const hmT = (t) => { const d = new Date(t); return `${d.getHours()}:${pad(d.getMinutes())}` }
   const body = h('div', { class: 'sheet-body' })
   const bars = (rows, unit = 'min') => {
     const max = Math.max(1, ...rows.map(r => r.value))
@@ -2641,13 +2712,43 @@ async function openStats() {
 
     // 1日の円グラフ
     let pieBox
-    if (pieMode === 'day') {
+    const pick = h('input', { type: 'date', class: 'input pie-date', value: pieDay, max: today, 'aria-label': '円グラフの日' })
+    pick.addEventListener('change', () => { if (pick.value) { pieDay = pick.value; paint() } })
+    const ws = pieBase === 'wake' && pieMode === 'day' ? wakeSpanOf(pieDay, starts) : null
+    if (pieBase === 'wake' && pieMode === 'day' && ws) {
+      const mins = rangeMinutes(ws.t0, ws.t1, all)
+      const cnt = new Array(PIE_CATS.length).fill(0)
+      if (mins) for (const m of mins) cnt[m]++
+      const notes = []
+      if (dayOf(new Date(ws.t0)) < pieDay) notes.push(`この日は起床の記録がないので、${md(ws.t0)} ${hmT(ws.t0)}の起床からまとめています。`)
+      if (ws.t1 - ws.t0 > 30 * 3600000) notes.push(`次の起床までが ${fmtDur((ws.t1 - ws.t0) / 60000)} あります(起床を押していない日も、ひとつにまとめています)。`)
+      pieBox = h('div', {}, h('div', { class: 'pie-bar' }, pick),
+        h('p', { class: 'st-line', text: `☀️ ${md(ws.t0)} ${hmT(ws.t0)} 〜 ${ws.live ? 'いま(続いています)' : `☀️ ${md(ws.t1)} ${hmT(ws.t1)}`}(${fmtDur((ws.t1 - ws.t0) / 60000)})` }),
+        ...notes.map(t => h('p', { class: 'hint', text: t })),
+        mins ? h('div', { class: 'pie-wrap' }, wakePie(mins, ws.t0, md(ws.t0), `${hmT(ws.t0)}〜`), pieLegend(cnt))
+          : h('p', { class: 'muted', text: 'この間は記録がありません。' }))
+    } else if (pieBase === 'wake' && pieMode === 'avg') {
+      const from = periodStart(period)
+      const sum = new Array(PIE_CATS.length).fill(0)
+      let n = 0, len = 0
+      for (let k = 0; k + 1 < starts.length; k++) {
+        const t0 = starts[k], t1 = starts[k + 1], d = dayOf(new Date(t0))
+        if (d < from || d > today) continue
+        const mins = rangeMinutes(t0, t1, all)
+        if (!mins || mins.filter(x => x).length < 8 * 60) continue   // 記録が8時間に満たないものは入れない
+        n++; len += mins.length
+        for (const m of mins) sum[m]++
+      }
+      const avg = sum.map(v => (n ? v / n : 0))
+      pieBox = n ? h('div', {}, h('p', { class: 'st-line', text: `起床〜次の起床 ${n}回の平均(1回の長さの平均 ${fmtDur(len / n)}。いま続いている分は入れていません)` }),
+        h('div', { class: 'pie-wrap' }, sharePie(avg, '平均の1日'), pieLegend(avg)))
+        : h('p', { class: 'muted', text: 'この期間には、起床から次の起床まで(記録が8時間以上)がまだありません。' })
+    } else if (pieMode === 'day') {
       const mins = dayMinutes(pieDay, all)
-      const pick = h('input', { type: 'date', class: 'input pie-date', value: pieDay, max: today, 'aria-label': '円グラフの日' })
-      pick.addEventListener('change', () => { if (pick.value) { pieDay = pick.value; paint() } })
       const cnt = new Array(PIE_CATS.length).fill(0)
       if (mins) for (const m of mins) cnt[m]++
       pieBox = h('div', {}, h('div', { class: 'pie-bar' }, pick),
+        pieBase === 'wake' ? h('p', { class: 'hint', text: 'この日より前に起床の記録がないので、0時から24時で出しています。' }) : null,
         mins ? h('div', { class: 'pie-wrap' }, clockPie(mins, `${Number(pieDay.slice(5, 7))}/${Number(pieDay.slice(8, 10))}`), pieLegend(cnt))
           : h('p', { class: 'muted', text: 'この日は記録がありません。' }))
     } else {
@@ -2731,6 +2832,8 @@ async function openStats() {
       h('section', { class: 'st-card' }, h('h3', { text: '🕐 1日の円グラフ' }),
         h('div', { class: 'st-periods pie-modes', role: 'tablist' }, ...[['day', 'この日'], ['avg', '期間の平均']].map(([k, l]) => h('button', { type: 'button', role: 'tab', class: 'tab', 'aria-selected': k === pieMode ? 'true' : 'false', text: l,
           onclick: () => { pieMode = k; paint() } }))),
+        h('div', { class: 'st-periods pie-modes pie-base', role: 'tablist', 'aria-label': '1日の区切り' }, ...[['wake', '☀️ 起床から'], ['clock', '🕛 0時から']].map(([k, l]) => h('button', { type: 'button', role: 'tab', class: 'tab', 'aria-selected': k === pieBase ? 'true' : 'false', text: l,
+          onclick: () => { pieBase = k; try { localStorage.setItem(PIE_BASE_KEY, k) } catch { /* 覚えられなくても動く */ } paint() } }))),
         pieBox,
         h('p', { class: 'hint', text: '時間が重なっているときは、移動 → 食事・昼休み → 休憩 → 外出 → 睡眠 → そのほか → 勤務・作業 の順に優先して色を付けています。' })),
       h('section', { class: 'st-card' }, h('h3', { text: `🏢 ${SPAN_NAME.arrive}(${WL.a}〜${WL.o})` }),
