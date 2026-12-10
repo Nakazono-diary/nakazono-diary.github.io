@@ -9,8 +9,9 @@ import { h } from './dom.js'
 import { DEFAULT_SYMPTOMS, bowelPicker, bowelText, fmtSec, healthForm, healthLines, recorderButton, weatherForm, weatherText } from './body.js'
 import { PORTS, koyomiCard, parseTide } from './koyomiView.js'
 import { RADII, distance, fmtDist, matchPlace, measure } from './places.js'
+import { ADDR_MAX, NAME_MAX, parsePlaceText } from './placeText.js'
 
-const VERSION = '0.22.5'
+const VERSION = '0.22.6'
 
 // ボタン: 3つのタブに分ける。並び・名前・絵・移動手段を聞くかは「ボタン設定」で本人が変えられる(settings の 'buttons')。
 // kind は記録の種類の目印。いちど使ったら変えない(出社は v0.1 から 'arrive')。
@@ -2878,39 +2879,44 @@ async function openStats() {
 }
 
 // ---------- 場所の一覧(名前・住所・範囲を直す、消す、いまの場所を登録) ----------
-// ---------- 貼り付けて場所を登録(v0.22.5。本人「その場にいないと場所を直せない」) ----------
-// 「場所さがし」(別の道具)の［まとめてコピー］・座標だけ・Google マップのリンクを読む。日記からは何も送らない(貼った文字を読むだけ)
-function parsePlaceText(s) {
-  const text = String(s || '').normalize('NFKC')
-  const line = (k) => { const m = text.match(new RegExp(`${k}\\s*[:：]\\s*(.+)`)); return m ? m[1].trim() : '' }
-  const m = text.match(/(-?\d{1,3}\.\d{3,})\s*[,、]\s*(-?\d{1,3}\.\d{3,})/)
-  if (!m) return null
-  const lat = Number(m[1]), lon = Number(m[2])
-  if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180)) return null
-  return { lat: Math.round(lat * 1e6) / 1e6, lon: Math.round(lon * 1e6) / 1e6, name: line('名前').slice(0, 30), addr: line('住所').slice(0, 100) }
+// ---------- 貼り付けて場所を登録(v0.22.5。本人「その場にいないと場所を直せない」。v0.22.6 で建工と同じ読み方と［🔎 場所さがしを開く］) ----------
+// 場所さがし(別のページ。ED.BASHO_URL)で探して［まとめてコピー］→ ここに貼る。日記はページを開くだけで、何も渡さない・何も送らない。
+// 貼った文そのものはしまわない(読み分けた結果だけを使う)。［貼り付け］ボタンは作らない(クリップボードの許可を求めない)
+function openBasho() {
+  if (ED.BASHO_URL) window.open(ED.BASHO_URL, '_blank', 'noopener,noreferrer')
 }
 function placePaster(onDone) {
-  const ta = h('textarea', { class: 'input pp-in', rows: '4', placeholder: '【場所】\n名前：〇〇歯科\n住所：…\n座標：34.702500, 135.495900\n(座標だけ・Google マップのリンクでも読めます)', 'aria-label': '貼り付ける欄' })
-  const out = h('div', { class: 'pp-out' })
+  const ta = h('textarea', { class: 'input pp-in', rows: '4', placeholder: 'ここに長押しで貼ってください', 'aria-label': '貼る欄' })
+  const out = h('div', { class: 'pp-out', 'aria-live': 'polite' })
   const read = () => {
+    if (!ta.value.trim()) { out.replaceChildren(); return }
     const p = parsePlaceText(ta.value)
-    if (!p) { out.replaceChildren(ta.value.trim() ? h('p', { class: 'hint strong', text: '座標(34.70, 135.49 のような数字2つ)が見つかりませんでした。' }) : ''); return }
-    const name = h('input', { class: 'input', value: p.name, maxlength: '30', placeholder: ED.TEXT.placeExample, 'aria-label': 'この場所の名前' })
-    const addr = h('input', { class: 'input', value: p.addr, maxlength: '100', placeholder: '住所(なくてもよい)', 'aria-label': 'この場所の住所' })
-    const near = matchPlace({ lat: p.lat, lon: p.lon }, PLACES)
+    const noteEls = p.notes.map(t => h('p', { class: 'hint', text: t }))
+    if (!p.ok) { out.replaceChildren(h('p', { class: 'hint strong', text: p.message }), ...noteEls); return }
+    const has = p.lat != null
+    const name = h('input', { class: 'input', value: p.name, maxlength: String(NAME_MAX), placeholder: `名前(${ED.TEXT.placeExample})`, 'aria-label': 'この場所の名前' })
+    const addr = h('input', { class: 'input', value: p.addr, maxlength: String(ADDR_MAX), placeholder: '住所(なくてもよい)', 'aria-label': 'この場所の住所' })
+    const near = has ? matchPlace({ lat: p.lat, lon: p.lon }, PLACES) : null
+    const btn = h('button', { type: 'button', class: 'small-btn', text: 'この名前で登録する', onclick: async () => {
+      const nm = name.value.trim()
+      if (!nm) { name.focus(); return }
+      const r = await registerPlace({ lat: p.lat, lon: p.lon }, nm, addr.value.trim())
+      ta.value = ''; out.replaceChildren()
+      onDone(r.place)
+    } })
+    btn.disabled = !has
     out.replaceChildren(...[
-      h('p', { class: 'hint', text: `座標 ${p.lat.toFixed(6)}, ${p.lon.toFixed(6)} を読み取りました。` }),
+      has ? h('p', { class: 'hint', text: `座標 ${p.lat.toFixed(6)}, ${p.lon.toFixed(6)} を読み取りました。` }) : h('p', { class: 'hint strong', text: '座標が読めなかったので、登録できません。座標の入った文を貼ってください。' }),
+      ...noteEls,
       near ? h('p', { class: 'hint strong', text: `登録してある「${near.name}」の範囲の中です。同じ場所なら、登録せずに「${near.name}」を選んでください。` }) : null,
       name, addr,
-      h('div', { class: 'add-row' }, h('button', { type: 'button', class: 'small-btn', text: 'この名前で登録する', onclick: async () => {
-        const nm = name.value.trim()
-        if (!nm) { name.focus(); return }
-        const r = await registerPlace({ lat: p.lat, lon: p.lon }, nm, addr.value.trim())
-        onDone(r.place)
-      } }))].filter(Boolean))
+      h('div', { class: 'add-row' }, btn)].filter(Boolean))
   }
   ta.addEventListener('input', read)
-  return h('div', { class: 'pp-box' }, h('p', { class: 'hint', text: '「場所さがし」の［まとめてコピー］などを、下に貼り付けてください。その場にいなくても登録できます。' }), ta, out)
+  return h('div', { class: 'pp-box' }, ...[
+    ED.BASHO_URL ? h('button', { type: 'button', class: 'secondary-btn pp-open', text: '🔎 場所さがしを開く(別の画面で開きます)', onclick: openBasho }) : null,
+    h('p', { class: 'hint', text: ED.BASHO_URL ? '① 場所さがしで探して［まとめてコピー］を押す　② ここにもどって、下の欄に長押しで貼る' : ED.TEXT.pasteHow }),
+    ta, out].filter(Boolean))
 }
 async function openPlaces() {
   const sheet = $('#sheet')

@@ -27,7 +27,7 @@ FORBIDDEN = ['本人', 'いっくん', '大和', '建工', 'ミニPC', 'Surface'
 
 FILES = ['index.html', 'style.css', 'manifest.webmanifest', 'sw.js',
          'app.js', 'store.js', 'photo.js', 'dom.js', 'body.js', 'koyomi.js', 'koyomiView.js', 'kinenbi.js',
-         'places.js', 'sync.js']
+         'places.js', 'placeText.js', 'sync.js']
 SWAP = {'edition.js': PUB / 'edition.js', 'projects.js': PUB / 'projects.js'}
 EXTRA = {'README.md': PUB / 'README.md', 'setup-google.html': PUB / 'setup-google.html'}
 

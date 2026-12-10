@@ -7,7 +7,10 @@ export const CLIENT_ID = '1015317495163-vjr878t25upmdej6v5jgpbr46daaqghl.apps.go
 export const SETUP_GUIDE = ''
 // 裏メニュー(お試しモード。デバッグ用)を使えるか。公開版では使わない(v0.18.7)
 export const DEBUG_MENU = true
+// 場所さがし(住所や名前で探して［まとめてコピー］する別のページ)の住所。空ならボタンを出さない(v0.22.6)。日記はこのページを開くだけで何も渡さない
+export const BASHO_URL = 'https://nakazono-diary.github.io/basho-sagashi/'
 export const TEXT = {
+  pasteHow: '座標の入った文を下の欄に長押しで貼ってください。',
   placeExample: '例: 自宅、大和設計、〇〇病院',
   voiceHint: '声はこのスマホの中だけにしまいます。文字にするのは、ミニPCに移ってから(Whisper)。いまはキーボードのマイクで文章に入れられます。',
   devices: 'スマホと Surface ',
