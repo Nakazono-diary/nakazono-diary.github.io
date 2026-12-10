@@ -11,7 +11,7 @@ import { PORTS, koyomiCard, parseTide } from './koyomiView.js'
 import { RADII, distance, fmtDist, matchPlace, measure } from './places.js'
 import { ADDR_MAX, NAME_MAX, parsePlaceText } from './placeText.js'
 
-const VERSION = '0.22.6'
+const VERSION = '0.22.7'
 
 // ボタン: 3つのタブに分ける。並び・名前・絵・移動手段を聞くかは「ボタン設定」で本人が変えられる(settings の 'buttons')。
 // kind は記録の種類の目印。いちど使ったら変えない(出社は v0.1 から 'arrive')。
@@ -2892,7 +2892,7 @@ function placePaster(onDone) {
     if (!ta.value.trim()) { out.replaceChildren(); return }
     const p = parsePlaceText(ta.value)
     const noteEls = p.notes.map(t => h('p', { class: 'hint', text: t }))
-    if (!p.ok) { out.replaceChildren(h('p', { class: 'hint strong', text: p.message }), ...noteEls); return }
+    if (!p.ok) { out.replaceChildren(h('p', { class: 'hint strong', text: ED.TEXT.pasteEmpty || p.message }), ...noteEls); return }
     const has = p.lat != null
     const name = h('input', { class: 'input', value: p.name, maxlength: String(NAME_MAX), placeholder: `名前(${ED.TEXT.placeExample})`, 'aria-label': 'この場所の名前' })
     const addr = h('input', { class: 'input', value: p.addr, maxlength: String(ADDR_MAX), placeholder: '住所(なくてもよい)', 'aria-label': 'この場所の住所' })
