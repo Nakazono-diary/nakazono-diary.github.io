@@ -1,6 +1,6 @@
 // タスク管理とのつながり(件名リスト・件名ブリッジ)。この版(個人用)だけのファイル。
 // 公開版(tools/make_public.py で作る)では、何もしない public/projects.js に入れかわる。
-// 件名名と工程名だけを、タスク管理から一方通行で受け取る(日記からは何も送らない)。
+// 件名名と工程名と、本人がやったこと(v0.22.8)を、タスク管理から一方通行で受け取る(日記からは何も送らない)。
 import { getSetting, putSetting } from './store.js'
 import { h } from './dom.js'
 
@@ -8,15 +8,54 @@ export const ENABLED = true
 export const PICK_LABEL = '件名・工程(タスク管理の件名リストから)'
 export const STATS_NOTE = ''   // v0.17.4 から勤務時間も統計に入れた(本人「勤務時間も入れて」)
 const KENMEI = 'kenmei.v1.enc'   // 件名ブリッジが置く件名リスト。同じ合言葉・同じ salt で鍵をかけてある(v0.15)
+const SHIGOTO = 'shigoto.v1.enc' // 件名ブリッジが置く「やったこと」(v0.22.8。本人「仕事内容も日記に出したい」)
 
 // タスク管理から読み込んだ件名リスト(件名名と工程名だけ。一方通行で、こちらからは何も返さない)
 let PROJECTS = { exported_at: '', projects: [] }
 // 件名リストの中身を、名前と工程名だけにそろえる(ファイルからでも、件名ブリッジからでも)
 export const cleanProjects = (list) => list.filter(p => p && typeof p.title === 'string' && p.title.trim())
   .map(p => ({ title: p.title.trim(), steps: Array.isArray(p.steps) ? p.steps.filter(x => typeof x === 'string' && x.trim()) : [] }))
+// タスク管理で本人がやったこと(件名ブリッジが運ぶ。日ごと。見るだけで、日記からは直さない・何も送らない)
+// WORK = { exported_at, days: { 'YYYY-MM-DD': { tasks: [{title,project,line,tower,model,step,start,end,finished}], extras: [{kind,item,project,start,end}] } } }
+let WORK = { exported_at: '', days: {} }
 export async function load() {
   try { const v = await getSetting('projects'); if (v && Array.isArray(v.projects)) PROJECTS = v } catch { /* なくても動く */ }
+  try { const w = await getSetting('shigoto'); if (w && w.days && typeof w.days === 'object') WORK = w } catch { /* なくても動く */ }
 }
+const str = (x, n = 120) => (typeof x === 'string' ? x.trim().slice(0, n) : '')
+const isAt = (x) => typeof x === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(x)
+// ブリッジから来た日ごとの中身を、知っている項目だけにそろえる
+export function cleanWorkDays(days) {
+  const out = {}
+  if (!days || typeof days !== 'object') return out
+  for (const [day, v] of Object.entries(days)) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !v || typeof v !== 'object') continue
+    const tasks = (Array.isArray(v.tasks) ? v.tasks : []).filter(t => t && isAt(t.end)).map(t => ({
+      title: str(t.title), project: str(t.project), line: str(t.line, 40), tower: str(String(t.tower ?? ''), 20), model: str(t.model, 20),
+      step: str(t.step, 60), start: isAt(t.start) ? t.start.slice(0, 16) : '', end: t.end.slice(0, 16), finished: !!t.finished }))
+    const extras = (Array.isArray(v.extras) ? v.extras : []).filter(e => e && isAt(e.start)).map(e => ({
+      kind: str(e.kind, 40), item: str(e.item, 60), project: str(e.project), start: e.start.slice(0, 16), end: isAt(e.end) ? e.end.slice(0, 16) : '' }))
+    out[day] = { tasks, extras }
+  }
+  return out
+}
+// その日のタイムラインに出す仕事(始めの時刻の順)。{ at, end, icon, title, sub, done }
+export function workItems(day) {
+  const v = WORK.days[day]
+  if (!v) return []
+  const items = []
+  for (const t of v.tasks) {
+    const where = [t.line, t.tower ? `No.${t.tower}` : '', t.model ? `${t.model}型` : ''].filter(Boolean).join(' ')
+    const name = t.title || t.project
+    const head = name && !(t.line && (name === t.line || where.startsWith(name))) ? name : ''   // 「箕島線 ・ 箕島線 No.11」にしない
+    items.push({ at: t.start || t.end, end: t.end, icon: '🏢', title: t.step || '(工程)', sub: [head, where].filter(Boolean).join(' ・ '), done: t.finished ? '完了' : '途中' })
+  }
+  for (const e of v.extras) {
+    items.push({ at: e.start, end: e.end, icon: '📋', title: [e.kind, e.item].filter(Boolean).join(' ・ ') || '予定外の作業', sub: e.project ? `${e.project}(予定外)` : '予定外の作業', done: '' })
+  }
+  return items.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0))
+}
+export const workInfo = () => ({ exported_at: WORK.exported_at, days: Object.keys(WORK.days).length })
 export const projectText = (pj) => (pj && pj.title ? `🏗️ ${pj.title}${pj.step ? ` ・ ${pj.step}` : ''}` : '')
 
 // 件名と工程を選ぶ欄(2つのプルダウン)。value: { title, step } か null
@@ -96,5 +135,21 @@ export async function syncPull(rs, byName, download, open) {
       note = '件名ブリッジの件名リストが開けませんでした(合言葉を変えたときは、ブリッジの合言葉も入れ直してください)'
     }
   }
-  return { got, note }
+  // やったこと(v0.22.8): ブリッジが新しく送っていたら、届いた日だけ入れかえる(前の日はこの端末に残す)
+  let gotW = 0
+  const wf = byName.get(SHIGOTO)
+  if (wf) {
+    try {
+      const d = JSON.parse(new TextDecoder().decode(await open(await download(wf.id))))
+      if (d && d.app === 'taskapp-shigoto' && (d.exported_at || '') > (WORK.exported_at || '')) {
+        const days = cleanWorkDays(d.days)
+        WORK = { exported_at: d.exported_at || '', days: { ...WORK.days, ...days } }
+        await putSetting('shigoto', WORK); gotW = Object.keys(days).length
+      }
+    } catch (err) {
+      if (err.message !== 'WRONG_PASS') throw err
+      note = note || '件名ブリッジのやったことが開けませんでした(合言葉を変えたときは、ブリッジの合言葉も入れ直してください)'
+    }
+  }
+  return { got, note, gotW }
 }

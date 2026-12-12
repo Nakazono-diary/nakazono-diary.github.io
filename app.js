@@ -11,7 +11,7 @@ import { PORTS, koyomiCard, parseTide } from './koyomiView.js'
 import { RADII, distance, fmtDist, matchPlace, measure } from './places.js'
 import { ADDR_MAX, NAME_MAX, parsePlaceText } from './placeText.js'
 
-const VERSION = '0.22.7'
+const VERSION = '0.22.8'
 
 // ボタン: 3つのタブに分ける。並び・名前・絵・移動手段を聞くかは「ボタン設定」で本人が変えられる(settings の 'buttons')。
 // kind は記録の種類の目印。いちど使ったら変えない(出社は v0.1 から 'arrive')。
@@ -539,14 +539,18 @@ async function render() {
   try {
     $('#koyomi').replaceChildren(koyomiCard(day, TIDE, koyomiOpen(), (o) => { try { localStorage.setItem(KY_KEY, o ? '1' : '0') } catch { /* */ } }))
   } catch (err) { $('#koyomi').replaceChildren(h('p', { class: 'hint', text: `暦を出せませんでした: ${err.message || err}` })) }
-  $('#empty').hidden = list.length > 0
+  const works = PJ.workItems(day)   // v0.22.8 タスク管理でやったこと(件名ブリッジから。個人版だけ)
+  $('#empty').hidden = list.length > 0 || works.length > 0
   releaseURLs()
   const ul = $('#timeline')
   ul.replaceChildren()
+  let wi = 0
   for (const e of list) {
+    while (wi < works.length && works[wi].at <= e.at) ul.append(workBlock(works[wi++], day))
     ul.append(await card(e))
     if (isMoveMoment(e)) ul.append(moveBlock(e))   // v0.19.7: 出発・退社のすぐ下に移動の帯
   }
+  while (wi < works.length) ul.append(workBlock(works[wi++], day))
   renderDayBand(day, [...await entriesOfDay(yday), ...list])
   await renderMemory(isToday)
   if (isToday) {
@@ -1072,6 +1076,22 @@ function moveBlock(e) {
     h('div', { class: 'tl-card', onclick: () => openEntry(e) }, box))
   li._fill = fill
   return li
+}
+
+// ---------- タスク管理でやったこと(v0.22.8。本人「仕事内容も日記に出したい。あの時こんな事やってたって見返す」) ----------
+// 件名ブリッジが運んだもの。見るだけ(直すのはタスク管理で。次に送られると日記もそろう)。
+function workBlock(w, day) {
+  const prev = w.at.slice(0, 10) !== day ? '前日 ' : ''
+  const nextEnd = w.end && w.end.slice(0, 10) !== w.at.slice(0, 10) ? '翌' : ''
+  const min = w.end && !nextEnd && !prev ? durMin(w.at, w.end) : 0   // 日をまたぐ区切りは長さを出さない(夜の間も数えてしまうため)
+  return h('li', { class: 'tl-item tl-work' },
+    h('span', { class: 'tl-time' }, h('span', { class: 'tl-hm', text: `${prev}${hm(w.at)}` }), w.end ? h('span', { class: 'tl-end', text: `〜${nextEnd}${hm(w.end)}` }) : null),
+    h('span', { class: 'tl-dot wk-dot', 'aria-hidden': 'true' }),
+    h('div', { class: 'tl-card wk-card' },
+      h('p', { class: 'wk-head' }, h('span', { class: 'wk-tag', text: 'タスク管理より' }), w.done ? h('span', { class: 'wk-done' + (w.done === '完了' ? ' fin' : ''), text: w.done }) : null),
+      h('p', { class: 'wk-title', text: `${w.icon} ${w.title}` }),
+      w.sub ? h('p', { class: 'wk-sub', text: w.sub }) : null,
+      min > 0 ? h('p', { class: 'wk-min', text: fmtDur(min) }) : null))
 }
 
 // ---------- ボタンでいま記録 ----------
@@ -4034,7 +4054,7 @@ async function runSync(report = (t) => showToast(t)) {
     { const add = cleanWiths((rs.lists || {}).withs).filter(o => !WITH_OPTS.some(x => x.key === o.key)); if (add.length) await saveWiths([...WITH_OPTS, ...add]) }
     { const add = cleanTabs((rs.lists || {}).tabs).filter(t => !TABS.some(x => x.key === t.key)); if (add.length) await saveTabs([...TABS, ...add]) }   // v0.21.1 自分のタブ
     // 件名リスト(この版で使うときだけ。projects.js)
-    const { got: gotK, note: pjNote } = await PJ.syncPull(rs, byName, (id) => S.download(token, id), (buf) => S.open(k.key, buf))
+    const { got: gotK, note: pjNote, gotW } = await PJ.syncPull(rs, byName, (id) => S.download(token, id), (buf) => S.open(k.key, buf))
     if (rs.tide && !TIDE) { TIDE = rs.tide; await putSetting('tide', TIDE) }
 
     // 3. 写真・録音で、ドライブにないものを送る(鍵をかけて)。使われなくなったものはドライブから消す
@@ -4077,7 +4097,7 @@ async function runSync(report = (t) => showToast(t)) {
     await render()
     const parts = [added && `受け取った記録 ${added}件`, changed && `新しくなった記録 ${changed}件`, removed && `ほかで消した記録 ${removed}件`,
       (gotP || gotA) && `受け取った写真・録音 ${gotP + gotA}`, sentE && `送った記録 ${sentE}件`, sentD && `消したことを伝えた記録 ${sentD}件`,
-      (sentP || sentA) && `送った写真・録音 ${sentP + sentA}`, gotK && `新しい件名リスト ${gotK}件`].filter(Boolean)
+      (sentP || sentA) && `送った写真・録音 ${sentP + sentA}`, gotK && `新しい件名リスト ${gotK}件`, gotW && `タスク管理でやったこと ${gotW}日分`].filter(Boolean)
     report(`同期しました${parts.length ? `(${parts.join('・')})` : '(変わったところはありません)'}${pjNote ? `。${pjNote}` : ''}`)
   } catch (err) {
     if (err instanceof S.AuthError) {

@@ -9,4 +9,6 @@ export const projectPicker = () => null
 export const namesCard = () => null
 export const NAMES_ITEM = null
 export const otherFileMessage = () => ''
-export const syncPull = async () => ({ got: 0, note: '' })
+export const syncPull = async () => ({ got: 0, note: '', gotW: 0 })
+export const workItems = () => []
+export const workInfo = () => null

@@ -904,3 +904,14 @@ html.tight .tb-l { font-size: 15px; }
 .pp-box { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px dashed var(--line, #ccc); border-radius: 12px; margin: 6px 0; flex-shrink: 0; }
 .pp-in { width: 100%; min-height: 96px; font-size: 15px; resize: vertical; }
 .pp-out { display: flex; flex-direction: column; gap: 8px; } .pp-out .input { width: 100%; }
+/* v0.22.8 タスク管理でやったこと(件名ブリッジから。見るだけ) */
+.tl-work .tl-card.wk-card { background: color-mix(in srgb, #0f766e 8%, var(--surface)); border: 1px solid color-mix(in srgb, #0f766e 35%, var(--line)); border-left: 5px solid #0f766e; border-radius: 12px; padding: 8px 12px; cursor: default; }
+.wk-dot::before { background: #0f766e; }
+.wk-head { display: flex; align-items: center; gap: 8px; margin: 0 0 2px; }
+.wk-tag { font-size: 12px; font-weight: 700; color: #0f766e; background: color-mix(in srgb, #0f766e 14%, var(--surface)); border-radius: 999px; padding: 1px 8px; }
+.wk-done { font-size: 12px; font-weight: 700; color: var(--muted); border: 1px solid var(--line2); border-radius: 999px; padding: 0 8px; }
+.wk-done.fin { color: #0f766e; border-color: #0f766e; }
+.wk-title { font-weight: 700; margin: 2px 0; }
+.wk-sub { font-size: 14px; color: var(--muted); margin: 0; }
+.wk-min { font-size: 14px; font-weight: 700; color: #0f766e; margin: 2px 0 0; }
+@media (prefers-color-scheme: dark) { .wk-tag, .wk-min, .wk-done.fin { color: #5eead4; } .wk-done.fin { border-color: #5eead4; } }
