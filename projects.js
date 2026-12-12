@@ -55,6 +55,8 @@ export function workItems(day) {
   }
   return items.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0))
 }
+export const WORK_TAG = 'タスク管理より'
+export const workSyncText = (n) => `タスク管理でやったこと ${n}日分`
 export const workInfo = () => ({ exported_at: WORK.exported_at, days: Object.keys(WORK.days).length })
 export const projectText = (pj) => (pj && pj.title ? `🏗️ ${pj.title}${pj.step ? ` ・ ${pj.step}` : ''}` : '')
 

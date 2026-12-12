@@ -539,7 +539,7 @@ async function render() {
   try {
     $('#koyomi').replaceChildren(koyomiCard(day, TIDE, koyomiOpen(), (o) => { try { localStorage.setItem(KY_KEY, o ? '1' : '0') } catch { /* */ } }))
   } catch (err) { $('#koyomi').replaceChildren(h('p', { class: 'hint', text: `暦を出せませんでした: ${err.message || err}` })) }
-  const works = PJ.workItems(day)   // v0.22.8 タスク管理でやったこと(件名ブリッジから。個人版だけ)
+  const works = PJ.workItems(day)   // v0.22.8 仕事でやったこと(件名ブリッジから。個人版だけ)
   $('#empty').hidden = list.length > 0 || works.length > 0
   releaseURLs()
   const ul = $('#timeline')
@@ -1078,7 +1078,7 @@ function moveBlock(e) {
   return li
 }
 
-// ---------- タスク管理でやったこと(v0.22.8。本人「仕事内容も日記に出したい。あの時こんな事やってたって見返す」) ----------
+// ---------- 仕事でやったこと(v0.22.8。本人「仕事内容も日記に出したい。あの時こんな事やってたって見返す」) ----------
 // 件名ブリッジが運んだもの。見るだけ(直すのはタスク管理で。次に送られると日記もそろう)。
 function workBlock(w, day) {
   const prev = w.at.slice(0, 10) !== day ? '前日 ' : ''
@@ -1088,7 +1088,7 @@ function workBlock(w, day) {
     h('span', { class: 'tl-time' }, h('span', { class: 'tl-hm', text: `${prev}${hm(w.at)}` }), w.end ? h('span', { class: 'tl-end', text: `〜${nextEnd}${hm(w.end)}` }) : null),
     h('span', { class: 'tl-dot wk-dot', 'aria-hidden': 'true' }),
     h('div', { class: 'tl-card wk-card' },
-      h('p', { class: 'wk-head' }, h('span', { class: 'wk-tag', text: 'タスク管理より' }), w.done ? h('span', { class: 'wk-done' + (w.done === '完了' ? ' fin' : ''), text: w.done }) : null),
+      h('p', { class: 'wk-head' }, h('span', { class: 'wk-tag', text: PJ.WORK_TAG }), w.done ? h('span', { class: 'wk-done' + (w.done === '完了' ? ' fin' : ''), text: w.done }) : null),
       h('p', { class: 'wk-title', text: `${w.icon} ${w.title}` }),
       w.sub ? h('p', { class: 'wk-sub', text: w.sub }) : null,
       min > 0 ? h('p', { class: 'wk-min', text: fmtDur(min) }) : null))
@@ -4097,7 +4097,7 @@ async function runSync(report = (t) => showToast(t)) {
     await render()
     const parts = [added && `受け取った記録 ${added}件`, changed && `新しくなった記録 ${changed}件`, removed && `ほかで消した記録 ${removed}件`,
       (gotP || gotA) && `受け取った写真・録音 ${gotP + gotA}`, sentE && `送った記録 ${sentE}件`, sentD && `消したことを伝えた記録 ${sentD}件`,
-      (sentP || sentA) && `送った写真・録音 ${sentP + sentA}`, gotK && `新しい件名リスト ${gotK}件`, gotW && `タスク管理でやったこと ${gotW}日分`].filter(Boolean)
+      (sentP || sentA) && `送った写真・録音 ${sentP + sentA}`, gotK && `新しい件名リスト ${gotK}件`, gotW && PJ.workSyncText(gotW)].filter(Boolean)
     report(`同期しました${parts.length ? `(${parts.join('・')})` : '(変わったところはありません)'}${pjNote ? `。${pjNote}` : ''}`)
   } catch (err) {
     if (err instanceof S.AuthError) {

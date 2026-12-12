@@ -12,3 +12,5 @@ export const otherFileMessage = () => ''
 export const syncPull = async () => ({ got: 0, note: '', gotW: 0 })
 export const workItems = () => []
 export const workInfo = () => null
+export const WORK_TAG = ''
+export const workSyncText = () => ''
