@@ -11,7 +11,7 @@ import { PORTS, koyomiCard, parseTide } from './koyomiView.js'
 import { RADII, distance, fmtDist, matchPlace, measure } from './places.js'
 import { ADDR_MAX, NAME_MAX, parsePlaceText } from './placeText.js'
 
-const VERSION = '0.22.8'
+const VERSION = '0.22.9'
 
 // ボタン: 3つのタブに分ける。並び・名前・絵・移動手段を聞くかは「ボタン設定」で本人が変えられる(settings の 'buttons')。
 // kind は記録の種類の目印。いちど使ったら変えない(出社は v0.1 から 'arrive')。
@@ -1675,6 +1675,9 @@ async function openEditor(id, preset = {}) {
       ...(editing || {}), id: editing ? editing.id : newId(), at: `${day}T${t}`, day, kind: k.kind, label: k.label, icon: k.icon,
       text, photos: st.photos, moves: [...st.moves], project: st.project, audios: st.audios, loc: st.loc, place: st.place, created_at: editing ? editing.created_at || ts : ts, updated_at: ts,
     }
+    // v0.22.9 本人「(未来は)止める。あくまでも日記だし」: いまより先の時刻では保存しない
+    const nowMin = `${dayOf(new Date())}T${hmsOf(new Date()).slice(0, 5)}`
+    if (e.at.slice(0, 16) > nowMin) { msg.textContent = '未来の時刻になっています。いまより前の時刻にしてください'; return }
     delete e.note; delete e.health; delete e.weather; delete e.bowel
     if (health) e.health = health
     if (weather) e.weather = weather
@@ -1695,6 +1698,7 @@ async function openEditor(id, preset = {}) {
     if (endTimeIn.value) {
       const end = `${endDayIn.value || day}T${endTimeIn.value}:${editing && editing.end && editing.end.slice(0, 16) === `${endDayIn.value || day}T${endTimeIn.value}` ? editing.end.slice(17, 19) : '00'}`
       if (end <= e.at) { msg.textContent = '終わりは始まりより後にしてください'; return }
+      if (end.slice(0, 16) > nowMin) { msg.textContent = '終わりが未来の時刻になっています。まだ続いているなら「空にする」を押してください'; return }
       e.span = true; e.end = end
     } else {
       delete e.end

@@ -44,8 +44,18 @@ export function workItems(day) {
   const v = WORK.days[day]
   if (!v) return []
   const items = []
+  // v0.22.9 本人「まとめてすっきり」: 同じ件名・工程・時刻・完了/途中のもの(同時進行で何基か付けたもの)は1枚にまとめる
+  const groups = new Map()
   for (const t of v.tasks) {
-    const where = [t.line, t.tower ? `No.${t.tower}` : '', t.model ? `${t.model}型` : ''].filter(Boolean).join(' ')
+    const key = [t.project, t.title, t.line, t.step, t.start, t.end, t.finished].join('|')
+    if (!groups.has(key)) groups.set(key, [])
+    groups.get(key).push(t)
+  }
+  for (const list of groups.values()) {
+    const t = list[0]
+    const one = (x) => [x.tower ? `No.${x.tower}` : '', x.model ? `${x.model}型` : ''].filter(Boolean).join(' ')
+    const towers = list.map(one).filter(Boolean)
+    const where = [t.line, towers.join('・')].filter(Boolean).join(' ') + (list.length > 1 ? `(${list.length}基)` : '')
     const name = t.title || t.project
     const head = name && !(t.line && (name === t.line || where.startsWith(name))) ? name : ''   // 「箕島線 ・ 箕島線 No.11」にしない
     items.push({ at: t.start || t.end, end: t.end, icon: '🏢', title: t.step || '(工程)', sub: [head, where].filter(Boolean).join(' ・ '), done: t.finished ? '完了' : '途中' })
