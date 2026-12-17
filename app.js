@@ -11,7 +11,7 @@ import { PORTS, koyomiCard, parseTide } from './koyomiView.js'
 import { RADII, distance, fmtDist, matchPlace, measure } from './places.js'
 import { ADDR_MAX, NAME_MAX, parsePlaceText } from './placeText.js'
 
-const VERSION = '0.22.9'
+const VERSION = '0.22.10'
 
 // ボタン: 3つのタブに分ける。並び・名前・絵・移動手段を聞くかは「ボタン設定」で本人が変えられる(settings の 'buttons')。
 // kind は記録の種類の目印。いちど使ったら変えない(出社は v0.1 から 'arrive')。
@@ -513,7 +513,12 @@ async function audioList(ids, onRemove) {
 }
 
 // ---------- 1日のタイムライン(今日か、前の日) ----------
+// v0.22.10: 描き直しがほぼ同時に2回動くと(日付が変わった直後に押した など)、
+// 待っているあいだにどちらも欄を空にしてから足すので、カードや思い出が2枚出ていた。
+// 描き直しに番号を付け、いちばん新しいものだけが画面に出す。
+let RENDER_SEQ = 0
 async function render() {
+  const seq = ++RENDER_SEQ
   today = dayOf(new Date())
   const day = shownDay()
   const isToday = day === today
@@ -543,16 +548,20 @@ async function render() {
   $('#empty').hidden = list.length > 0 || works.length > 0
   releaseURLs()
   const ul = $('#timeline')
-  ul.replaceChildren()
+  const items = []
   let wi = 0
   for (const e of list) {
-    while (wi < works.length && works[wi].at <= e.at) ul.append(workBlock(works[wi++], day))
-    ul.append(await card(e))
-    if (isMoveMoment(e)) ul.append(moveBlock(e))   // v0.19.7: 出発・退社のすぐ下に移動の帯
+    while (wi < works.length && works[wi].at <= e.at) items.push(workBlock(works[wi++], day))
+    items.push(await card(e))
+    if (isMoveMoment(e)) items.push(moveBlock(e))   // v0.19.7: 出発・退社のすぐ下に移動の帯
   }
-  while (wi < works.length) ul.append(workBlock(works[wi++], day))
+  while (wi < works.length) items.push(workBlock(works[wi++], day))
+  if (seq !== RENDER_SEQ) return   // もっと新しい描き直しが動いている
+  ul.replaceChildren(...items)
   renderDayBand(day, [...await entriesOfDay(yday), ...list])
-  await renderMemory(isToday)
+  if (seq !== RENDER_SEQ) return
+  await renderMemory(isToday, seq)
+  if (seq !== RENDER_SEQ) return
   if (isToday) {
     const last = ul.lastElementChild
     if (last && last.scrollIntoView) last.scrollIntoView({ block: 'nearest' })
@@ -561,9 +570,10 @@ async function render() {
 
 // ---------- 1年前の今日(v0.18。今日を見ているときだけ。なければ先月の今日) ----------
 const MEMO_HIDE = 'diary.memoryHidden' + USER_SUFFIX
-async function renderMemory(isToday) {
+async function renderMemory(isToday, seq) {
   const box = $('#memory')
   if (!box) return
+  const stale = () => seq !== undefined && seq !== RENDER_SEQ
   box.replaceChildren()
   let hidden = ''
   try { hidden = localStorage.getItem(MEMO_HIDE) || '' } catch { /* */ }
@@ -583,7 +593,7 @@ async function renderMemory(isToday) {
       if (l.length) hit = { day: d, list: l, title: '先月の今日' }
     }
   }
-  if (!hit) return
+  if (!hit || stale()) return
   const dt = new Date(hit.day + 'T00:00:00')
   const photoId = hit.list.flatMap(e => photosOf(e))[0]
   const best = hit.list.filter(e => e.fun).sort((a, b) => b.fun - a.fun)[0]
@@ -591,7 +601,7 @@ async function renderMemory(isToday) {
   const icons = [...new Set(hit.list.map(e => e.icon || (kindInfo(e.kind) || {}).icon).filter(Boolean))].slice(0, 8).join(' ')
   const img = photoId ? h('img', { class: 'mem-photo', alt: '' }) : null
   if (img) photoURL(photoId).then(u => { if (u) img.src = u })
-  box.append(h('section', { class: 'mem-card', role: 'button', tabindex: '0', 'aria-label': `${hit.title}の記録を見る`, onclick: () => goDay(hit.day),
+  box.replaceChildren(h('section', { class: 'mem-card', role: 'button', tabindex: '0', 'aria-label': `${hit.title}の記録を見る`, onclick: () => goDay(hit.day),
     onkeydown: (ev) => { if (ev.key === 'Enter') goDay(hit.day) } },
     img,
     h('div', { class: 'mem-body' },
